@@ -19,11 +19,11 @@ import (
 
 	grpcpb "deps.dev/api/v3alpha"
 	"github.com/google/go-cmp/cmp"
-	cpb "github.com/google/osv-scalibr/binary/proto/config_go_proto"
 	"github.com/google/osv-scalibr/enricher"
 	"github.com/google/osv-scalibr/enricher/packagedeprecation"
 	"github.com/google/osv-scalibr/extractor"
 	"github.com/google/osv-scalibr/inventory"
+	pluginconfig "github.com/google/osv-scalibr/plugin/config"
 	"github.com/google/osv-scalibr/purl"
 )
 
@@ -152,7 +152,7 @@ func TestEnrich(t *testing.T) {
 
 func mustNew(t *testing.T, client packagedeprecation.Client) enricher.Enricher {
 	t.Helper()
-	e, err := packagedeprecation.New(&cpb.PluginConfig{})
+	e, err := packagedeprecation.New(pluginconfig.DefaultPluginConfig())
 	if err != nil {
 		t.Fatalf("packagedeprecation.New: %v", err)
 	}

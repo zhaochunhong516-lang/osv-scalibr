@@ -29,7 +29,7 @@ import (
 	"github.com/opencontainers/image-spec/identity"
 	"google.golang.org/protobuf/testing/protocmp"
 
-	cpb "github.com/google/osv-scalibr/binary/proto/config_go_proto"
+	pluginconfig "github.com/google/osv-scalibr/plugin/config"
 )
 
 func TestVersion(t *testing.T) {
@@ -290,7 +290,7 @@ func TestEnrich(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			enr, err := baseimage.New(&cpb.PluginConfig{})
+			enr, err := baseimage.New(pluginconfig.DefaultPluginConfig())
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}
