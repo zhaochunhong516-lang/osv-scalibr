@@ -26,6 +26,7 @@ import (
 	"github.com/google/osv-scalibr/extractor"
 	"github.com/google/osv-scalibr/extractor/filesystem"
 	"github.com/google/osv-scalibr/extractor/filesystem/language/javascript/denohelper"
+	"github.com/google/osv-scalibr/extractor/filesystem/language/javascript/internal/linefinder"
 	scalibrfs "github.com/google/osv-scalibr/fs"
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/log"
@@ -120,9 +121,6 @@ func (e Extractor) Extract(ctx context.Context, input *filesystem.ScanInput) (in
 		return inventory.Inventory{},
 			fmt.Errorf("error during parsing the typescript file: %w", err)
 	}
-	for _, p := range pkgs {
-		p.Location = extractor.LocationFromPath(inputPath)
-	}
 
 	return inventory.Inventory{Packages: pkgs}, nil
 }
@@ -148,6 +146,11 @@ func hasDenoConfigInAncestors(fsys scalibrfs.FS, inputPath string, maxDepth int)
 	return false
 }
 
+type importMatch struct {
+	specifier string
+	line      int
+}
+
 func parseTypeScriptFile(ctx context.Context, inputPath string, reader io.Reader) ([]*extractor.Package, error) {
 	// Read entire content of TypeScript file
 	content, err := io.ReadAll(reader)
@@ -155,14 +158,15 @@ func parseTypeScriptFile(ctx context.Context, inputPath string, reader io.Reader
 		log.Debugf("TypeScript file %s read failed: %v", inputPath, err)
 		return nil, fmt.Errorf("failed to read TypeScript file: %w", err)
 	}
-	pkgsStr, err := findImportPaths(ctx, content)
+	matches, err := findImportPaths(ctx, content)
 	if err != nil {
 		return nil, err
 	}
 	var pkgs []*extractor.Package
-	for _, specifier := range pkgsStr {
-		pkg := denohelper.ParseImportSpecifier(specifier)
+	for _, m := range matches {
+		pkg := denohelper.ParseImportSpecifier(m.specifier)
 		if pkg != nil {
+			pkg.Location = extractor.LocationFromPathAndLine(inputPath, m.line)
 			pkgs = append(pkgs, pkg)
 		}
 	}
@@ -173,22 +177,27 @@ func parseTypeScriptFile(ctx context.Context, inputPath string, reader io.Reader
 
 // findImportPaths uses regexps to find import paths in TypeScript source code.
 //
-// returns a slice of import paths found in the source code.
-func findImportPaths(ctx context.Context, source []byte) ([]string, error) {
-	var packages []string
+// returns a slice of import matches found in the source code.
+func findImportPaths(ctx context.Context, source []byte) ([]importMatch, error) {
+	var results []importMatch
+	finder := linefinder.NewOffsetFinder(source)
 
 	for _, re := range []*regexp.Regexp{importRe, dynamicImportRe} {
-		matches := re.FindAllSubmatch(source, -1)
-		for _, match := range matches {
+		// Use FindAllSubmatchIndex to get [start, end, sub_start, sub_end]
+		matches := re.FindAllSubmatchIndex(source, -1)
+		for _, m := range matches {
 			if err := ctx.Err(); err != nil {
-				return packages, err
+				return results, err
 			}
-			if len(match) < 2 {
+			if len(m) < 4 {
 				continue
 			}
-			packages = append(packages, string(match[1]))
+			specifier := string(source[m[2]:m[3]])
+			results = append(results, importMatch{
+				specifier: specifier,
+				line:      finder.LineOfOffset(m[0]), // O(log L) lookup
+			})
 		}
 	}
-
-	return packages, nil
+	return results, nil
 }
